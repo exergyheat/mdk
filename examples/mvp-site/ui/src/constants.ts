@@ -27,6 +27,13 @@ export const HASH_SERIES_COLORS = {
   nominal: "#f5c518",
 } as const;
 
+// One colour per pool line on the Hash Rate chart, by poolType; unknown types cycle POOL_COLOR_CYCLE.
+export const POOL_TYPE_COLORS: Record<string, string> = {
+  ocean: "#ef4444",
+  hydrapool: "#a78bfa",
+};
+export const POOL_COLOR_CYCLE = ["#60a5fa", "#fb923c", "#34d399", "#f472b6", "#facc15"] as const;
+
 export const POWER_SERIES_COLOR = "#2fd4bf";
 
 // Dashboard timeline range options (display-only for this example).

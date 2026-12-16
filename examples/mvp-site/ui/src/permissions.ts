@@ -9,6 +9,7 @@ export type Permissions = {
   pages: Pages;
   canSetPowerMode: boolean;
   canSetPools: boolean;
+  canControlThermostats: boolean;
   // Miners each action may target.
   powerModeMiners: ReadonlySet<string>;
   poolMiners: ReadonlySet<string>;
@@ -18,7 +19,9 @@ export function permissionsFrom(access: Access | undefined): Permissions {
   const routes = access?.routes ?? {};
   const canSetPowerMode = !!routes["site.miner-command"];
   const canSetPools = !!routes["site.miner-pools"];
+  const canControlThermostats = !!routes["site.thermostat-command"];
   return {
+    canControlThermostats,
     pages: { control: canSetPowerMode || canSetPools, activity: !!routes["site.activity"] },
     canSetPowerMode,
     canSetPools,

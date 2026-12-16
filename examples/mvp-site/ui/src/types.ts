@@ -80,6 +80,21 @@ export type Sensor = {
   status: string;
 };
 
+export type Thermostat = {
+  deviceId: string;
+  label?: string;
+  status: string;
+  tempC?: number;
+  humidity?: number;
+  heatC?: number;
+  coolC?: number;
+  mode?: string;
+  state?: string;
+  fan?: string;
+  away?: boolean;
+  alerts: string[];
+};
+
 export type Pool = {
   deviceId: string;
   name: string;
@@ -99,6 +114,7 @@ export type Overview = {
   powermeters: Powermeter[];
   pools: Pool[];
   sensors: Sensor[];
+  thermostats?: Thermostat[];
   miners: Miner[];
   // Workers that are down; their devices are missing from `miners` and `containers`.
   unavailableWorkers?: UnavailableWorker[];

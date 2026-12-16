@@ -18,10 +18,13 @@ const SITE_ROLES = Object.freeze([
   'worker',
   'worker-antminer',
   'worker-ocean',
+  'worker-ocean2',
   'worker-satec',
   'worker-emcd',
   'worker-spiderpool',
   'worker-foundry',
+  'worker-venstar',
+  'worker-hydrapool',
   'worker-sealminer',
   'gateway',
   'mcp'

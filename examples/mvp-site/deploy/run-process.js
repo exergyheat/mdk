@@ -18,7 +18,7 @@ const {
   loadSeedDevices, startMocks, startAntminerMocks, startSealminerMocks, startSatecMocks, startOceanMock, startEmcdMock,
   startSpiderpoolMock, startFoundryMock,
   bootKernel, bootWorker, bootAntminerWorker, bootSealminerWorker, bootOceanWorker, bootSatecWorker, bootEmcdWorker,
-  bootSpiderpoolWorker, bootFoundryWorker
+  bootSpiderpoolWorker, bootFoundryWorker, bootVenstarWorker, bootHydrapoolWorker
 } = require('../backend/site')
 const { SITE_ROLES } = require('./roles')
 const { dhtPortInUseMessage } = require('./dht-port')
@@ -217,6 +217,16 @@ const runOceanWorker = async () => {
   console.log('MDK_READY worker-ocean')
 }
 
+const runOceanWorker2 = async () => {
+  const root = arg('--root', ROOT)
+  const mode = arg('--discovery', DISCOVERY)
+  const kernelTopic = readKernelTopic(root, mode)
+
+  await bootOceanWorker({ kernelTopic, root, mode, key: 'ocean2' })
+
+  console.log('MDK_READY worker-ocean2')
+}
+
 const runEmcdWorker = async () => {
   const root = arg('--root', ROOT)
   const mode = arg('--discovery', DISCOVERY)
@@ -245,6 +255,24 @@ const runFoundryWorker = async () => {
   await bootFoundryWorker({ kernelTopic, root, mode })
 
   console.log('MDK_READY worker-foundry')
+}
+
+const runVenstarWorker = async () => {
+  const root = arg('--root', ROOT)
+  const mode = arg('--discovery', DISCOVERY)
+  const kernelTopic = readKernelTopic(root, mode)
+
+  const handle = await bootVenstarWorker({ kernelTopic, root, mode })
+  console.log('MDK_READY worker-venstar devices=%d', handle.seeded)
+}
+
+const runHydrapoolWorker = async () => {
+  const root = arg('--root', ROOT)
+  const mode = arg('--discovery', DISCOVERY)
+  const kernelTopic = readKernelTopic(root, mode)
+
+  const handle = await bootHydrapoolWorker({ kernelTopic, root, mode })
+  console.log('MDK_READY worker-hydrapool devices=%d', handle.seeded)
 }
 
 const runSatecWorker = async () => {
@@ -403,10 +431,13 @@ const ROLES = {
   'worker-antminer': runAntminerWorker,
   'worker-sealminer': runSealminerWorker,
   'worker-ocean': runOceanWorker,
+  'worker-ocean2': runOceanWorker2,
   'worker-satec': runSatecWorker,
   'worker-emcd': runEmcdWorker,
   'worker-spiderpool': runSpiderpoolWorker,
   'worker-foundry': runFoundryWorker,
+  'worker-venstar': runVenstarWorker,
+  'worker-hydrapool': runHydrapoolWorker,
   gateway: runGateway,
   mcp: runMcp
 }

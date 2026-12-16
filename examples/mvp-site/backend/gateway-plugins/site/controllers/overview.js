@@ -102,10 +102,54 @@ const mapSensor = (thg) => {
   }
 }
 
+// Thermostat Workers (e.g. mdk-worker-venstar) serve no worker-infra list, so read them
+// straight from the Kernel: one metrics pull per device, a failed device shows as offline.
+const THERMOSTAT_LABELS = Object.fromEntries(((require('../../../site').deploy.venstar || {}).devices || []).filter((d) => d.label).map((d) => [d.id, d.label]))
+
+const loadThermostats = async (mdkClient) => {
+  const { workers } = await mdkClient.listWorkers()
+  const ids = (workers || []).filter((w) => w.deviceFamily === 'thermostat').flatMap((w) => w.deviceIds || [])
+  const rows = await Promise.all(ids.map(async (deviceId) => {
+    try {
+      const { metrics: m } = await mdkClient.pullTelemetry(deviceId, 'metrics')
+      const alerts = Object.entries(m.alerts || {}).filter(([, on]) => on).map(([name]) => name)
+      return { deviceId, label: THERMOSTAT_LABELS[deviceId] || deviceId, status: 'online', tempC: m.temperature, humidity: m.humidity, heatC: m.heat_setpoint, coolC: m.cool_setpoint, mode: m.mode, state: m.state, fan: m.fan, away: m.away, alerts }
+    } catch (err) {
+      return { deviceId, label: THERMOSTAT_LABELS[deviceId] || deviceId, status: 'offline', alerts: [] }
+    }
+  }))
+  return rows.sort((a, b) => a.deviceId.localeCompare(b.deviceId))
+}
+
+// Contract-only pool Workers (e.g. mdk-worker-hydrapool) serve no scheduler `stats` rows,
+// so read their `metrics` channel (hashrate in H/s, workers_online) straight from the Kernel.
+const POOL_LABELS = Object.fromEntries(((require('../../../site').deploy.hydrapool || {}).devices || []).filter((d) => d.label).map((d) => [d.id, d.label]))
+
+const mapContractPool = async (pool, mdkClient) => {
+  try {
+    const { metrics: m } = await mdkClient.pullTelemetry(pool.deviceId, 'metrics')
+    if (!m || m.hashrate === undefined) return null
+    return {
+      deviceId: pool.deviceId,
+      name: POOL_LABELS[pool.deviceId] || pool.deviceId,
+      poolType: 'hydrapool',
+      status: 'online',
+      hashrate: m.hashrate || 0,
+      hashrate24h: 0,
+      workersOnline: m.workers_online || 0,
+      balanceBtc: 0,
+      revenue24hBtc: 0
+    }
+  } catch (err) {
+    console.error('contract pool %s: %s', pool.deviceId, err.code || err.message)
+    return null
+  }
+}
+
 const mapPool = async (pool, mdkClient) => {
   const stats = await pullPoolStats(mdkClient, pool.deviceId)
   const p = stats[0]
-  if (!p) return null
+  if (!p) return mapContractPool(pool, mdkClient)
   return {
     deviceId: pool.deviceId,
     name: p.username || pool.workerId,
@@ -130,6 +174,7 @@ module.exports = async (req, ctx) => {
     loadSite(mdkClient, { status: true }),
     loadPlacements(mdkClient)
   ])
+  const thermostats = await loadThermostats(mdkClient).catch((err) => { console.error("thermostats:", err.code || err.message); return [] })
 
   const minerThings = byFamily.miner || []
   const containerThings = byFamily.container || []
@@ -268,6 +313,7 @@ module.exports = async (req, ctx) => {
     powermeters,
     pools: poolData,
     sensors,
+    thermostats,
     miners,
     // Workers whose devices could not be read: their miners are missing from
     // `miners` because of an outage, not because the site has none.

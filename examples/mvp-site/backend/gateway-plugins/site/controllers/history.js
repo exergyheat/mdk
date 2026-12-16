@@ -14,6 +14,9 @@ const ACTIVE_POWER = 'active_power'
 // has none for: past a tail-log's write interval (5 min by default), short
 // enough that a meter which stopped reporting drops out of the total.
 const CARRY_MS = 10 * MINUTE_MS
+// How long a pool's last good hashrate stands in for 0 readings (a failed or
+// empty poll). Past this the pool is treated as down and reads 0.
+const POOL_HOLD_MS = 15 * MINUTE_MS
 
 // Historical time-series, all persisted by the real workers:
 //   power         — site powermeter series: a contract meter's (SATEC on
@@ -125,6 +128,19 @@ const onMinuteGrid = (points) => {
     if (nearer) byMark.set(mark, { ts: p.ts, value })
   }
   return [...byMark].map(([ts, p]) => ({ ts, value: p.value }))
+}
+
+// A pool's minute-grid hashrate series with failed reads filled: a 0 is held at the last
+// non-zero reading within POOL_HOLD_MS. A pool whose readings are all 0 (idle account)
+// is returned as is.
+const holdPoolReadings = (series) => {
+  const sorted = [...series].sort((x, y) => x.ts - y.ts)
+  if (!sorted.some((p) => p.value > 0)) return sorted
+  let good = null
+  return sorted.map((p) => {
+    if (p.value > 0) { good = p; return p }
+    return good && p.ts - good.ts <= POOL_HOLD_MS ? { ts: p.ts, value: good.value } : p
+  })
 }
 
 // Add per-device series into one, a point per mark any device has, inside
@@ -269,19 +285,24 @@ module.exports = async (req, ctx) => {
     : pools
   if (deviceId && !selectedPools.length) throw new Error('ERR_UNKNOWN_DEVICE_ID')
 
-  const byTs = new Map()
-  await Promise.all(selectedPools.map(async (pool) => {
-    const entries = await pullPoolStatsHistory(mdkClient, pool.deviceId, { start, end })
-    for (const e of entries) {
-      if (!e || !Array.isArray(e.stats) || !e.stats[0]) continue
-      const value = Number(e.stats[0].hashrate) || 0
-      byTs.set(e.ts, (byTs.get(e.ts) || 0) + value)
-    }
+  // Each pool is read on its own clock and polled intermittently, so adding the
+  // pools' points by exact timestamp made the total jump between one pool's value
+  // and another's (valleys and spikes). Instead: put every pool on the minute grid,
+  // treat a 0 as a failed read while the pool had a real reading within POOL_HOLD_MS
+  // (hold that value), then add the pools with totalOnGrid, which carries each pool's
+  // last value across marks it has no reading for. A pool that is really down still
+  // falls to 0 once its last good reading is older than the hold.
+  const perPool = await Promise.all(selectedPools.map(async (pool) => {
+    const entries = await pullPoolStatsHistory(mdkClient, pool.deviceId, { start: start - POOL_HOLD_MS, end })
+    const points = entries
+      .filter((e) => e && Array.isArray(e.stats) && e.stats[0])
+      .map((e) => ({ ts: e.ts, value: Number(e.stats[0].hashrate) || 0 }))
+    return holdPoolReadings(onMinuteGrid(points))
   }))
 
-  const log = [...byTs.entries()]
-    .map(([ts, value]) => ({ ts, value }))
-    .sort((a, b) => a.ts - b.ts)
+  const log = selectedPools.length === 1
+    ? perPool[0].filter((p) => p.ts >= start && p.ts <= end)
+    : totalOnGrid(perPool, { start, end })
   return {
     metric,
     unit: UNITS.get(metric),

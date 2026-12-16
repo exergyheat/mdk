@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router";
 
-import { useMdkContext, useQuery, useQueryClient } from "@tetherto/mdk-react-adapter";
+import { useMdkContext, useQueries, useQuery, useQueryClient } from "@tetherto/mdk-react-adapter";
 import {
   AlarmsBellButton,
   getHashrateString,
@@ -93,12 +93,17 @@ export function SitePage(): JSX.Element {
 
   const data = overview.data;
 
-  const oceanPoolId = data?.pools.find((p) => p.poolType === "ocean")?.deviceId;
-  const oceanHistory = useQuery({
-    queryKey: ["site-history", "hashrate", oceanPoolId],
-    queryFn: () => get<History>(base, `/site/history?metric=hashrate&deviceId=${encodeURIComponent(oceanPoolId ?? "")}`),
-    refetchInterval: 10000,
-    enabled: !!oceanPoolId,
+  // One history series per pool, so the Hash Rate chart draws each pool separately.
+  const poolHistoryQueries = useQueries({
+    queries: (data?.pools ?? []).map((p) => ({
+      queryKey: ["site-history", "hashrate", p.deviceId],
+      queryFn: () => get<History>(base, `/site/history?metric=hashrate&deviceId=${encodeURIComponent(p.deviceId)}`),
+      refetchInterval: 10000,
+    })),
+  });
+  const poolHistories: Record<string, History | undefined> = {};
+  (data?.pools ?? []).forEach((p, i) => {
+    poolHistories[p.deviceId] = poolHistoryQueries[i]?.data;
   });
 
   const powerHistory = useQuery({
@@ -291,6 +296,16 @@ export function SitePage(): JSX.Element {
     }
   }
 
+  async function sendThermostat(deviceId: string, command: string, params: Record<string, unknown>) {
+    try {
+      await post(base, `/site/thermostats/${deviceId}/command`, { command, params });
+      await overview.refetch();
+      return "";
+    } catch (err) {
+      return errorMessage(err);
+    }
+  }
+
   async function applyPools(pool: PoolInput | null) {
     if (pool && (!pool.url || !pool.worker_name)) {
       setPoolsMsg("Enter both pool URL and worker name, or leave all fields empty for the config default.");
@@ -405,7 +420,8 @@ export function SitePage(): JSX.Element {
                 <DashboardPage
                   hashHistory={hashHistory.data}
                   siteHashHistory={siteHashHistory.data}
-                  oceanHistory={oceanHistory.data}
+                  pools={data.pools}
+                  poolHistories={poolHistories}
                   powerHistory={powerHistory.data}
                   siteMhs={siteMhs}
                   consumptionMw={consumptionMw}
@@ -429,7 +445,7 @@ export function SitePage(): JSX.Element {
             <Route path="/miners" element={<MinersPage miners={data.miners} />} />
             <Route
               path="/monitoring"
-              element={<MonitoringPage base={base} powermeters={data.powermeters ?? []} sensors={data.sensors ?? []} />}
+              element={<MonitoringPage base={base} powermeters={data.powermeters ?? []} sensors={data.sensors ?? []} thermostats={data.thermostats ?? []} canControl={permissions.canControlThermostats} onThermostat={sendThermostat} />}
             />
             <Route path="/pools" element={<PoolsPage poolRows={poolRows} />} />
             <Route

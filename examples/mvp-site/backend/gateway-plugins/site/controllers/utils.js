@@ -40,6 +40,7 @@ const WORKER_FAMILY = {
   // The pool workers have no provisioning service, so the contract
   // `config` pull can't classify them — the fallback map must.
   'ocean-pool-worker': 'minerpool',
+  'ocean-pool-worker-2': 'minerpool',
   'emcd-pool-worker': 'minerpool',
   'spiderpool-pool-worker': 'minerpool',
   'foundry-pool-worker': 'minerpool'

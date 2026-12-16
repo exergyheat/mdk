@@ -14,11 +14,13 @@ import { Divider, formatHashrateUnit, HASHRATE_LABEL_DIVISOR } from "@tetherto/m
 import {
   DASHBOARD_TIMELINE_OPTIONS,
   HASH_SERIES_COLORS,
+  POOL_COLOR_CYCLE,
+  POOL_TYPE_COLORS,
   HS_PER_MHS,
   POWER_SERIES_COLOR,
   W_PER_MW,
 } from "./constants";
-import type { History } from "./types";
+import type { History, Pool } from "./types";
 import { flatLine, historyToPoints, type XYPoint } from "./utils";
 
 const HALF_HOUR_MS = 30 * 60 * 1000;
@@ -30,10 +32,19 @@ function xRange(points: { x: number }[], nowTs: number): [number, number] {
   return [nowTs - HALF_HOUR_MS, nowTs];
 }
 
+// Chart/legend name for a pool: a configured label as is, an on-chain address shortened.
+function poolLabel(pool: Pool): string {
+  const n = pool.name || pool.deviceId;
+  const isAddress = /^(bc1|[13])[A-Za-z0-9]{20,}$/.test(n);
+  const short = isAddress ? `${n.slice(0, 6)}…${n.slice(-4)}` : n;
+  return pool.poolType === "ocean" ? `Ocean ${short}` : short;
+}
+
 function hashChartData(
   hashHistory: History | undefined,
   siteHashHistory: History | undefined,
-  oceanHistory: History | undefined,
+  pools: Pool[],
+  poolHistories: Record<string, History | undefined>,
   siteMhs: number,
   nominalMhs: number,
   nowTs: number,
@@ -44,11 +55,20 @@ function hashChartData(
   const aggrPool = historyToPoints(hashHistory, HS_PER_MHS);
   const [x0, x1] = xRange(siteSeries.length ? siteSeries : aggrPool, nowTs);
   const aggrLatest = aggrPool.length ? aggrPool[aggrPool.length - 1].y : 0;
-  const oceanPool = historyToPoints(oceanHistory, HS_PER_MHS);
-  const oceanLatest = oceanPool.length ? oceanPool[oceanPool.length - 1].y : 0;
+  // One series per pool; a pool with no history yet falls back to its live hashrate as a flat line.
+  const poolSeries = pools.map((pool, i) => {
+    const points = historyToPoints(poolHistories[pool.deviceId], HS_PER_MHS);
+    const live = pool.hashrate / HS_PER_MHS;
+    return {
+      pool,
+      points,
+      latest: points.length ? points[points.length - 1].y : live,
+      color: POOL_TYPE_COLORS[pool.poolType] ?? POOL_COLOR_CYCLE[i % POOL_COLOR_CYCLE.length],
+    };
+  });
 
   // One dynamic axis unit picked from the chart's largest magnitude.
-  const maxMhs = [siteMhs, nominalMhs, ...siteSeries.map((p) => p.y), ...aggrPool.map((p) => p.y), ...oceanPool.map((p) => p.y)]
+  const maxMhs = [siteMhs, nominalMhs, ...siteSeries.map((p) => p.y), ...aggrPool.map((p) => p.y), ...poolSeries.flatMap((s) => s.points.map((p) => p.y)), ...poolSeries.map((s) => s.latest)]
     .reduce((max, v) => Math.max(max, v), 0);
   const axisUnit = getHashrateUnit(maxMhs).unit;
   const divisor = HASHRATE_LABEL_DIVISOR[axisUnit as keyof typeof HASHRATE_LABEL_DIVISOR] ?? 1;
@@ -72,12 +92,12 @@ function hashChartData(
         data: toAxis(aggrPool),
         currentValue: currentValue(aggrLatest),
       },
-      {
-        label: "Ocean Hash Rate",
-        borderColor: HASH_SERIES_COLORS.ocean,
-        data: oceanPool.length ? toAxis(oceanPool) : flatLine(x0, x1, 0),
-        currentValue: currentValue(oceanLatest),
-      },
+      ...poolSeries.map((s) => ({
+        label: `${poolLabel(s.pool)} Hash Rate`,
+        borderColor: s.color,
+        data: s.points.length ? toAxis(s.points) : flatLine(x0, x1, s.latest / divisor),
+        currentValue: currentValue(s.latest),
+      })),
       {
         label: "Nominal Hash Rate",
         borderColor: HASH_SERIES_COLORS.nominal,
@@ -137,7 +157,8 @@ function powerChartData(
 export function DashboardPage({
   hashHistory,
   siteHashHistory,
-  oceanHistory,
+  pools,
+  poolHistories,
   powerHistory,
   siteMhs,
   consumptionMw,
@@ -150,7 +171,8 @@ export function DashboardPage({
 }: {
   hashHistory: History | undefined;
   siteHashHistory: History | undefined;
-  oceanHistory: History | undefined;
+  pools: Pool[];
+  poolHistories: Record<string, History | undefined>;
   powerHistory: History | undefined;
   siteMhs: number;
   consumptionMw: number;
@@ -165,7 +187,7 @@ export function DashboardPage({
     <div className="site-stack-20">
       <LineChartCard
         title="Hash Rate"
-        data={hashChartData(hashHistory, siteHashHistory, oceanHistory, siteMhs, nominalMhs, nowTs)}
+        data={hashChartData(hashHistory, siteHashHistory, pools, poolHistories, siteMhs, nominalMhs, nowTs)}
         timelineOptions={DASHBOARD_TIMELINE_OPTIONS}
         defaultTimeline="5m"
         detailLegends

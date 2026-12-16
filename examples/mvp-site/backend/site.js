@@ -37,6 +37,8 @@ const { startWhatsminerWorker } = require('./whatsminer-adapter')
 const { startAntminerWorker } = require('./antminer-adapter')
 const { startSealminerWorker } = require('./sealminer-adapter')
 const { startOceanWorker } = require('./ocean-adapter')
+const { startVenstarWorker } = require('./venstar-adapter')
+const { startHydrapoolWorker } = require('./hydrapool-adapter')
 const { startPoolPluginWorker } = require('./pool-adapter')
 const emcd = require('emcd-mdk-worker')
 const spiderpool = require('spiderpool-mdk-worker')
@@ -101,6 +103,8 @@ const SEALMINER_WORKER_ID = deploy.sealminer?.worker?.id
 const EMCD_WORKER_ID = deploy.emcd?.worker?.id
 const SPIDERPOOL_WORKER_ID = deploy.spiderpool?.worker?.id
 const FOUNDRY_WORKER_ID = deploy.foundry?.worker?.id
+const VENSTAR_WORKER_ID = deploy.venstar?.worker?.id
+const HYDRAPOOL_WORKER_ID = deploy.hydrapool?.worker?.id
 
 // config/devices.json is gitignored (local/per-dev config) — see README "Seed devices".
 // worker.pools is the default pool config; opts.conf.pools overrides per device.
@@ -382,21 +386,23 @@ const drivePool = (pool, tickMs) => {
 // ocean-mdk-worker polls the Ocean API on its own one-minute cadence, so it
 // takes no demo pacer. DATUM credentials, when a gateway is configured, come
 // from the environment like the other pools' credentials.
-const bootOceanWorker = async ({ kernel, kernelTopic, root, mode = DISCOVERY }) => {
+const bootOceanWorker = async ({ kernel, kernelTopic, root, mode = DISCOVERY, key = 'ocean' }) => {
+  const section = deploy[key]
+  const OCEAN_ID = section.worker.id
   const env = {}
   if (process.env.DATUM_USER) env.DATUM_USER = process.env.DATUM_USER
   if (process.env.DATUM_PASSWORD) env.DATUM_PASSWORD = process.env.DATUM_PASSWORD
   const handle = await startOceanWorker({
     allowedKeys: await workerTrust({ kernel, root }),
-    workerId: OCEAN_WORKER_ID,
-    storeDir: workerStoreDir(root, OCEAN_WORKER_ID),
-    pool: deploy.ocean.pool,
+    workerId: OCEAN_ID,
+    storeDir: workerStoreDir(root, OCEAN_ID),
+    pool: section.pool,
     env,
     kernelTopic: (!kernel && mode !== 'local') ? kernelTopic : null,
     ...DHT
   })
 
-  await registerWorker(handle, OCEAN_WORKER_ID, { kernel, root, mode })
+  await registerWorker(handle, OCEAN_ID, { kernel, root, mode })
   return handle
 }
 
@@ -510,6 +516,34 @@ const bootSatecWorker = async ({ kernel, kernelTopic, root, mode = DISCOVERY, de
   return handle
 }
 
+const bootVenstarWorker = async ({ kernel, kernelTopic, root, mode = DISCOVERY }) => {
+  const handle = await startVenstarWorker({
+    allowedKeys: await workerTrust({ kernel, root }),
+    workerId: VENSTAR_WORKER_ID,
+    storeDir: workerStoreDir(root, VENSTAR_WORKER_ID),
+    devices: deploy.venstar.devices,
+    kernelTopic: (!kernel && mode !== 'local') ? kernelTopic : null,
+    ...DHT
+  })
+
+  await registerWorker(handle, VENSTAR_WORKER_ID, { kernel, root, mode })
+  return handle
+}
+
+const bootHydrapoolWorker = async ({ kernel, kernelTopic, root, mode = DISCOVERY }) => {
+  const handle = await startHydrapoolWorker({
+    allowedKeys: await workerTrust({ kernel, root }),
+    workerId: HYDRAPOOL_WORKER_ID,
+    storeDir: workerStoreDir(root, HYDRAPOOL_WORKER_ID),
+    devices: deploy.hydrapool.devices,
+    kernelTopic: (!kernel && mode !== 'local') ? kernelTopic : null,
+    ...DHT
+  })
+
+  await registerWorker(handle, HYDRAPOOL_WORKER_ID, { kernel, root, mode })
+  return handle
+}
+
 module.exports = {
   exampleDir,
   deploy,
@@ -554,5 +588,7 @@ module.exports = {
   bootSatecWorker,
   bootEmcdWorker,
   bootSpiderpoolWorker,
-  bootFoundryWorker
+  bootFoundryWorker,
+  bootVenstarWorker,
+  bootHydrapoolWorker
 }
