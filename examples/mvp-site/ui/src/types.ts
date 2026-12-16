@@ -95,6 +95,16 @@ export type Thermostat = {
   alerts: string[];
 };
 
+export type PoolWorker = {
+  name: string;
+  online: boolean;
+  hashrate: number;
+  hashrate1h: number;
+  hashrate24h: number;
+  lastShareAgeS: number | null;
+  bestShare: number;
+};
+
 export type Pool = {
   deviceId: string;
   name: string;
@@ -105,6 +115,7 @@ export type Pool = {
   workersOnline: number;
   balanceBtc: number;
   revenue24hBtc: number;
+  workers?: PoolWorker[];
 };
 
 export type Overview = {

@@ -447,7 +447,7 @@ export function SitePage(): JSX.Element {
               path="/monitoring"
               element={<MonitoringPage base={base} powermeters={data.powermeters ?? []} sensors={data.sensors ?? []} thermostats={data.thermostats ?? []} canControl={permissions.canControlThermostats} onThermostat={sendThermostat} />}
             />
-            <Route path="/pools" element={<PoolsPage poolRows={poolRows} />} />
+            <Route path="/pools" element={<PoolsPage poolRows={poolRows} pools={data.pools} />} />
             <Route
               path="/control"
               element={

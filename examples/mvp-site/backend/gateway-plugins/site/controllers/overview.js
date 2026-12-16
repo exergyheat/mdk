@@ -125,6 +125,41 @@ const loadThermostats = async (mdkClient) => {
 // so read their `metrics` channel (hashrate in H/s, workers_online) straight from the Kernel.
 const POOL_LABELS = Object.fromEntries(((require('../../../site').deploy.hydrapool || {}).devices || []).filter((d) => d.label).map((d) => [d.id, d.label]))
 
+// Per-worker rows for a pool account (Ocean `workers` channel -> { workers: [...] },
+// Hydrapool `workers` channel -> [...]). Normalised to H/s and seconds.
+const loadPoolWorkers = async (mdkClient, deviceId, poolType) => {
+  try {
+    const tel = await mdkClient.pullTelemetry(deviceId, { type: 'workers' })
+    if (!tel || tel.error) throw new Error((tel && tel.error) || 'no data')
+    const v = tel.value
+    const now = Date.now() / 1000
+    if (poolType === 'hydrapool') {
+      return (Array.isArray(v) ? v : []).map((w) => ({
+        name: w.workername,
+        online: w.last_share_age_s != null && w.last_share_age_s < 600,
+        hashrate: Number(w.hashrate) || 0,
+        hashrate1h: 0,
+        hashrate24h: 0,
+        lastShareAgeS: w.last_share_age_s != null ? w.last_share_age_s : null,
+        bestShare: Number(w.best_share_ever) || 0
+      })).sort((a, b) => b.hashrate - a.hashrate)
+    }
+    const rows = (v && v.workers) || []
+    return rows.map((w) => ({
+      name: w.name || w.id,
+      online: !!w.online,
+      hashrate: Number(w.hashrate) || 0,
+      hashrate1h: Number(w.hashrate_1h) || 0,
+      hashrate24h: Number(w.hashrate_24h) || 0,
+      lastShareAgeS: null,
+      bestShare: 0
+    })).sort((a, b) => (b.hashrate - a.hashrate) || a.name.localeCompare(b.name))
+  } catch (err) {
+    console.error('pool workers %s: %s', deviceId, err.code || err.message)
+    return []
+  }
+}
+
 const mapContractPool = async (pool, mdkClient) => {
   try {
     const { metrics: m } = await mdkClient.pullTelemetry(pool.deviceId, 'metrics')
@@ -301,6 +336,7 @@ module.exports = async (req, ctx) => {
   const poolData = (await Promise.all(pools.map((p) => mapPool(p, mdkClient))))
     .filter(Boolean)
     .sort((a, b) => a.poolType.localeCompare(b.poolType))
+  await Promise.all(poolData.map(async (p) => { p.workers = await loadPoolWorkers(mdkClient, p.deviceId, p.poolType) }))
 
   return {
     ts: Date.now(),
